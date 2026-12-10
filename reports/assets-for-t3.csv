@@ -1,0 +1,12 @@
+hostname,ip,zone,owner,status,cis_compliance,allowed_ports
+portal,10.10.10.10,dmz,T4,missing,null,443
+idp,10.10.10.11,dmz,T1,missing,null,443
+ai-proxy,10.10.10.12,dmz,T10,missing,null,443
+api,10.10.20.10,core,T4,missing,null,8443
+llm-backend,10.10.20.11,core,T10,missing,null,8000
+idp-db,10.10.20.12,core,T1,missing,null,5432
+banking-db,10.10.30.10,enclave,T4,missing,null,5432
+ledger,10.10.30.11,enclave,T5,missing,null,8443
+log-collector,10.10.40.10,mgmt,T7,missing,null,6514 123
+t2-assets,10.10.40.11,mgmt,T2,missing,null,8002 22
+jump-host,10.10.40.15,mgmt,T6,missing,null,22

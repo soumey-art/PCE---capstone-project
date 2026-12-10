@@ -178,6 +178,7 @@ def emit(events: Iterable[dict[str, Any]], evidence_path: str | Path = EVIDENCE_
                     "ip": event["ip"],
                     "mac": event["mac"],
                     "status": event["status"],
+                    "observed": event["observed"],
                     "latency_ms": event["latency_ms"],
                 },
                 separators=(",", ":"),

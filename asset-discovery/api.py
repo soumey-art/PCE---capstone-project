@@ -101,6 +101,8 @@ class AssetStore:
                 "owner": event["owner"],
                 "os": observation.get("os"),
                 "status": event["status"],
+                # ``observed`` is false for a declared host no pass has seen yet.
+                "observed": event["observed"],
                 # A declared-but-unseen host reports the last time the store changed.
                 "last_seen": observation.get("last_seen") or self.generated_at,
                 "cis_compliance": observation.get("cis_compliance"),

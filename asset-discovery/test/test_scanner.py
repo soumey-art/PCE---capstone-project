@@ -66,11 +66,19 @@ def test_declared_ip_raises_no_rogue_event(declared: cmdb.Declared) -> None:
 
 
 def test_declared_but_absent_is_missing(declared: cmdb.Declared) -> None:
-    """A declared host that did not answer this pass is missing."""
-    events = {event["ip"]: event for event in cmdb.reconcile(declared, {})}
+    """A declared host that did not answer a pass that saw other hosts is missing."""
+    events = {event["ip"]: event for event in cmdb.reconcile(declared, {ROGUE_IP: observation(ROGUE_IP)})}
 
     assert events["10.10.30.10"]["status"] == cmdb.MISSING
-    assert events["10.10.30.10"]["seen"] is False
+    assert events["10.10.30.10"]["observed"] is False
+
+
+def test_declared_host_is_not_missing_before_first_observation(declared: cmdb.Declared) -> None:
+    """A declared host with an empty observed store is approved and unobserved, not missing."""
+    events = {event["ip"]: event for event in cmdb.reconcile(declared, {})}
+
+    assert events["10.10.30.10"]["status"] == cmdb.APPROVED
+    assert events["10.10.30.10"]["observed"] is False
 
 
 def test_drifted_host_reports_unexpected_port(declared: cmdb.Declared) -> None:
@@ -104,8 +112,11 @@ def test_assets_endpoint_matches_contract(store: api.AssetStore, monkeypatch: py
     payload = response.json()
     jsonschema.validate(payload, SCHEMA)
     statuses = {asset["ip"]: asset["status"] for asset in payload["assets"]}
+    observed = {asset["ip"]: asset["observed"] for asset in payload["assets"]}
     assert statuses[ROGUE_IP] == cmdb.ROGUE
     assert statuses[DECLARED_IP] == cmdb.APPROVED
+    assert observed[ROGUE_IP] is True
+    assert observed[DECLARED_IP] is True
 
 
 def _ingest_body() -> bytes:
