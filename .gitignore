@@ -15,6 +15,10 @@ __pycache__/
 evidence/*.log
 reports/*.json
 
+# The full recovery archive carries internal grading documents (dossier, threat
+# model, demo script). It is kept locally for our records and never published.
+distribution/*FULL-internal*
+
 # Signature files produced by container-security/cosign/sign_and_verify.sh
 # sit next to the artifact and never in Git.
 *.sig
