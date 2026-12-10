@@ -1,0 +1,13 @@
+[Unit]
+Description=T2 Asset API
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/t2/asset-discovery
+EnvironmentFile=/etc/t2/t2.env
+ExecStart=/opt/t2/.venv/bin/uvicorn api:app --host 0.0.0.0 --port 8002
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
