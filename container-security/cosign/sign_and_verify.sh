@@ -109,6 +109,7 @@ sign_target() {
     if [[ -f ${target} ]]; then
         COSIGN_PASSWORD="${password}" cosign sign-blob --yes \
             --key "${PRIVATE_KEY}" \
+            --tlog-upload=false \
             --output-signature "${target}.sig" \
             "${target}"
         log "signed blob ${target}"
@@ -127,6 +128,7 @@ verify_target() {
     if [[ -f ${target} ]]; then
         [[ -s ${target}.sig ]] || die "missing signature ${target}.sig for ${target}"
         if cosign verify-blob --key "${PUBLIC_KEY}" \
+            --insecure-ignore-tlog=true \
             --signature "${target}.sig" "${target}"; then
             log "PASS: ${target} matches its signature"
             return 0

@@ -49,7 +49,18 @@ The public key is also the value that is substituted into
 
 **Key-based (default, used for the lab).** No internet, no OIDC provider and no
 transparency log are required; the signature is a file next to the blob or an
-annotation in the registry next to the image digest.
+annotation in the registry next to the image digest. `sign-blob` still uploads
+every signature to the public Rekor transparency log unless upload is turned
+off, so the script passes `--tlog-upload=false` (the v2.x spelling; v3 spells it
+`--no-tlog-upload` and expects a bundle) and `verify-blob` passes
+`--insecure-ignore-tlog=true` to match. That tradeoff is deliberate, not an
+oversight: offline verification accepts a valid key signature **without** proof
+of log inclusion, so a compromised key could sign artifacts that were never
+publicly logged. In CI, where the runner has network access, drop both flags so
+that verification requires a Rekor entry. Moving to v3 means replacing
+`--output-signature <target>.sig` with `--bundle <target>.bundle` (plus
+`--new-bundle-format`) and switching `verify-blob` from `--signature` to
+`--bundle`.
 
 ```sh
 # file artefact
