@@ -15,7 +15,8 @@ systemctl is-active fapolicyd            # expect: inactive  (we start it during
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8002/health   # expect 200
 T3_TOKEN=$(grep '^T3_TOKEN=' /etc/t2/t2.env | cut -d= -f2)
 curl -s -H "Authorization: Bearer $T3_TOKEN" http://127.0.0.1:8002/api/v1/assets | jq '.assets|length'   # expect 11
-python3 /opt/t2/hardening/audit/cis_audit.py --print | tail -5          # expect 9 pass / 0 fail / 3 exception
+python3 /opt/t2/hardening/audit/cis_audit.py --print | grep -iE 'pass|fail|exception|compliance'
+# expect the first line: pass 9 / fail 0 / exception 3 of 12 checks; compliance 100.0%
 ls /root/cis_report-baseline.json                                        # expect the 55.6% baseline file
 ```
 
@@ -70,13 +71,25 @@ If it fails: `systemctl restart t2-assets && sleep 3` then retry. If still down,
 echo "BASELINE (before remediation):"
 jq '.summary' /root/cis_report-baseline.json
 echo "CURRENT (after remediation):"
-python3 /opt/t2/hardening/audit/cis_audit.py --print | tail -6
+python3 /opt/t2/hardening/audit/cis_audit.py --print | grep -iE 'pass|fail|exception|compliance'
 ```
 
-Expected:
+Expected — `jq '.summary'` prints pretty JSON, and the audit prints a text summary, not JSON:
 ```
-BASELINE: {"total":12,"pass":5,"fail":4,"exception":3,"compliance_pct":55.6}
-CURRENT:  {"total":12,"pass":9,"fail":0,"exception":3,"compliance_pct":100.0}
+{
+  "total": 12,
+  "pass": 5,
+  "fail": 4,
+  "exception": 3,
+  "compliance_pct": 55.6
+}
+report written to /opt/t2/reports/cis_report.json
+pass 9 / fail 0 / exception 3 of 12 checks; compliance 100.0%
+... (9 pass lines elided)
+[exception] password-quality               CIS 5.3.1 / IA-5(1)        password quality requires minlen >= 12
+[exception] auditd                         CIS 4.1.1 / AU-2           auditd is installed and enabled
+[exception] kernel-sysctls                 CIS 1.6.1 / CM-6           kernel.* hardening sysctls are set
+exceptions: password-quality, auditd, kernel-sysctls
 ```
 
 Say: *"Four checks failed at baseline. The Ansible playbook fixed all four: password authentication off, X11 forwarding off and MaxAuthTries 4, core dumps disabled, IPv6 disabled. The three remaining items are reported as exceptions, not passes — pwquality is not installed, auditd and kernel sysctls cannot be owned from inside a container."*
@@ -262,7 +275,7 @@ Split the allowlisting role onto its own unprivileged-adjacent host, drive `cis_
 
 | Failure | Response |
 |---|---|
-| Box unreachable | Show the committed evidence: `reports/cis_report.json`, `evidence/detect-01.log`, `evidence/fapolicyd-denial.log`, cosign selftest transcript. State that the live run is recorded in the dossier. |
+| Box unreachable | Show the committed evidence: `reports/cis_report.json`, `evidence/detect-01.log`, `evidence/fapolicyd-denial.log`, `evidence/cosign-selftest.log`. State that the live run is recorded in the dossier. |
 | API down | `systemctl restart t2-assets`, then `journalctl -u t2-assets -n 40`. Demo the contract file and the recorded payload while it restarts. |
 | fapolicyd will not enforce | Show the ruleset and the captured denial; do not debug live for more than 60 seconds. |
 | `ip neigh add` refused | Scan the live LAN and use the recorded rogue lines. |

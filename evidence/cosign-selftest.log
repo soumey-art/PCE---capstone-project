@@ -1,0 +1,9 @@
+[t2-cosign] key pair already present: /root/.cosign/cosign.pub
+[t2-cosign] self-test: signing /tmp/t2-cosign-selftest.O0DCM3/artifact.txt
+Using payload from: /tmp/t2-cosign-selftest.O0DCM3/artifact.txt
+Wrote signature to file /tmp/t2-cosign-selftest.O0DCM3/artifact.txt.sig
+WARNING: Skipping tlog verification is an insecure practice that lacks transparency and auditability verification for the blob.
+Verified OK
+[t2-cosign] self-test: PASS - signature verified
+[t2-cosign] self-test: PASS - tampered file rejected
+[t2-cosign] SELFTEST: PASS

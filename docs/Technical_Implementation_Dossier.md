@@ -414,6 +414,7 @@ Four lessons transferred beyond this build. First, we learned to prove enforceme
 | `hardening/playbooks/cis_levels.yml` | Ansible Level 2-lite baseline |
 | `app-control/fapolicyd/setup.sh` | Rule install, warm-up wait, self-test |
 | `container-security/cosign/sign_and_verify.sh` | Keygen, sign, verify, selftest |
+| `docs/exceptions-register.md` | Disclosed exceptions with justification, compensating control and owner |
 | `evidence/` | Detection and denial logs |
 | `reports/` | CIS report, asset exports, public key |
 
