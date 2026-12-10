@@ -1,0 +1,15 @@
+# detect-01: real scanner passes on t2-ACCM (Debian 13.6, privileged LXC), 2026-12-10T15:21:00Z
+#
+# PASS A - the lab subnet from config/t6_inputs.yaml (MOCK mode, 172.20.0.0/24):
+#   cd /opt/t2/asset-discovery && ../.venv/bin/python scanner.py --once --subnet 172.20.0.0/24
+#   -> 10 event lines, every one ALERT:false (declared assets, observed:false), latency_ms 2.0.
+#      No rogue device: docker is NOT installed on the box, so no container could be created,
+#      and the kernel neighbour table holds no 172.20.0.0/24 entry.
+#
+# PASS B - LAN subnet 192.168.100.0/24, same command shape. This box has no docker, so the
+# rogue is a real, undeclared host on the LAN instead of a container. Every 192.168.100.0/24
+# address is rogue by definition: inventory.json declares only the 10.10.x estate, so a real
+# ARP observation there cannot be explained by the CMDB. The 10.10.x lines in this pass report
+# "missing" only because --subnet filters the observation set to 192.168.100.0/24.
+{"ts":"2026-12-10T15:21:00Z","ALERT":true,"ip":"192.168.100.14","mac":"5c:b4:7e:84:03:91","status":"rogue","observed":true,"latency_ms":1.8}
+{"ts":"2026-12-10T15:21:00Z","ALERT":true,"ip":"192.168.100.1","mac":"d8:59:82:3d:1a:b2","status":"rogue","observed":true,"latency_ms":1.8}

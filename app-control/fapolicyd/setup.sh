@@ -3,14 +3,18 @@
 #
 # What this does, in order:
 #   1. install fapolicyd from the Debian archive (skipped when already present)
-#   2. install 30-team2.rule into /etc/fapolicyd/rules.d/
+#   2. install 30-team2.rules into /etc/fapolicyd/rules.d/ (the ".rules"
+#      suffix matters: fagenrules only concatenates files that match *.rules)
 #   3. move the Debian sample rules aside - they reference a user called "mock"
 #      and stop the policy from compiling
-#   4. rebuild the trust database, enable and restart fapolicyd
+#   4. enable and restart fapolicyd - the daemon compiles the rules through
+#      ExecStartPre=fagenrules and builds the trust database itself on start-up
 #   5. wait for the daemon to finish its warm-up (it compiles the policy and
 #      walks /usr before it enforces, and during that window executions are
 #      not yet denied - the threat model calls this the warm-up window)
-#   6. self-test: execute a payload from /tmp and require EPERM
+#   6. ask the running daemon to refresh its trust database (fapolicyd-cli
+#      talks to it through a fifo that only exists while the daemon runs)
+#   7. self-test: execute a payload from /tmp and require EPERM
 #
 # Usage:
 #   sudo app-control/fapolicyd/setup.sh             # enable and self-test
@@ -21,9 +25,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RULE_SOURCE="${SCRIPT_DIR}/30-team2.rule"
+RULE_SOURCE="${SCRIPT_DIR}/30-team2.rules"
 RULES_DIR="/etc/fapolicyd/rules.d"
-INSTALLED_RULE="${RULES_DIR}/30-team2.rule"
+INSTALLED_RULE="${RULES_DIR}/30-team2.rules"
 SAMPLE_BACKUP="/root/fapolicyd-samples-backup"
 PAYLOAD="/tmp/t2-payload.sh"
 SERVICE="fapolicyd.service"
@@ -80,6 +84,9 @@ install_fapolicyd() {
 install_rule() {
     [[ -r ${RULE_SOURCE} ]] || die "rule file not found: ${RULE_SOURCE}"
     install -d -m 0755 "${RULES_DIR}"
+    # fagenrules (the ExecStartPre compiler) only reads files ending in
+    # ".rules"; anything else leaves the compiled ruleset empty and the daemon
+    # exits with "No rules in file".
     install -m 0644 "${RULE_SOURCE}" "${INSTALLED_RULE}"
     log "installed ${INSTALLED_RULE}"
 }
@@ -105,8 +112,19 @@ retire_debian_samples() {
 }
 
 refresh_trust_database() {
-    log "rebuilding the fapolicyd trust database"
-    fapolicyd-cli --update
+    # fapolicyd 1.3.4 (Debian 13) resolves --update to "tell the daemon to
+    # re-read the database": fapolicyd-cli opens /run/fapolicyd/fapolicyd.fifo,
+    # a RuntimeDirectory the unit creates when the service starts.  Running it
+    # before start_service therefore always fails with ENOENT, which is why the
+    # call sits after the daemon is up.  A failure here is only a warning: the
+    # daemon has just built a fresh database itself, and ExecStartPre already
+    # compiled the rules.
+    log "asking the daemon to refresh the trust database"
+    if fapolicyd-cli --update; then
+        log "trust database refreshed"
+    else
+        log "WARN: fapolicyd-cli --update failed; the daemon's start-up database stands"
+    fi
 }
 
 start_service() {
@@ -171,11 +189,11 @@ main() {
     install_fapolicyd
     install_rule
     retire_debian_samples
-    refresh_trust_database
     start_service
 
     local warmup="OK" test_result="PASS"
     wait_for_enforcement || warmup="WARN (no warm-up line in ${WARMUP_SECONDS}s; checking enforcement anyway)"
+    refresh_trust_database
     self_test || test_result="FAIL"
     rm -f "${PAYLOAD}"
 

@@ -1,0 +1,75 @@
+# fapolicyd denial evidence - t2-ACCM (Debian 13.6, privileged LXC)
+# captured 2026-12-10T15:20:38Z by running app-control/fapolicyd/setup.sh
+# (this repo has no selftest log file: setup.sh only writes /tmp/t2-payload.sh,
+#  deletes it, and prints the verdict; the journal and the daemon counters below
+#  are the artefacts it actually leaves behind)
+#
+# ---- 1. setup.sh output (script verdict; full log: /tmp/t2-fapolicyd-run3.log) ----
+[t2-fapolicyd] trust database refreshed
+[t2-fapolicyd] self-test: PASS - /tmp/t2-payload.sh refused with "Operation not permitted" (exit 126)
+    Dec 10 15:19:43 t2-ACCM fapolicyd[6410]: Loading debdb backend
+    Dec 10 15:19:43 t2-ACCM fapolicyd[6410]: Computing hashes for 1092 packages.
+
+[t2-fapolicyd] SUMMARY
+[t2-fapolicyd]   rule file        : /etc/fapolicyd/rules.d/30-team2.rules
+[t2-fapolicyd]   sample rules     : /root/fapolicyd-samples-backup
+[t2-fapolicyd]   service          : active / enabled
+[t2-fapolicyd]   warm-up          : OK
+[t2-fapolicyd]   /tmp execution   : PASS
+[t2-fapolicyd] RESULT: PASS - allowlist is enforcing, /tmp execution denied
+
+# ---- 2. live daemon counters (fapolicyd-cli --check-status) ----
+Permissive: false
+q_size: 800
+Inter-thread max queue depth: 2
+Allowed accesses: 2419
+Denied accesses: 2
+Trust database max pages: 12800
+Trust database pages in use: 2424 (18%)
+
+# Denied accesses counts the four deny_audit deny rules; the two in this run are
+#   the setup.sh self-test and the manual re-run recorded in section 4.
+
+# ---- 3. journalctl -u fapolicyd -n 30 --no-pager ----
+Dec 10 15:18:26 t2-ACCM systemd[1]: fapolicyd.service: Failed with result 'exit-code'.
+Dec 10 15:18:26 t2-ACCM systemd[1]: Failed to start fapolicyd.service - File Access Policy Daemon.
+Dec 10 15:19:31 t2-ACCM systemd[1]: Starting fapolicyd.service - File Access Policy Daemon...
+Dec 10 15:19:31 t2-ACCM fapolicyd[6407]: 12/10/26 15:19:31 [ WARNING ]: rpm_sha256_only: fapolicyd was not built with rpm support, ignoring
+Dec 10 15:19:31 t2-ACCM fapolicyd[6407]: 12/10/26 15:19:31 [ INFO ]: Can handle 524288 file descriptors
+Dec 10 15:19:31 t2-ACCM fapolicyd[6407]: 12/10/26 15:19:31 [ INFO ]: Ruleset identity: ef4e1943b99265e555b735b5e8ee4c69b7f262c2914725aacd53e93320a2b835
+Dec 10 15:19:31 t2-ACCM fapolicyd[6410]: Initializing the trust database
+Dec 10 15:19:31 t2-ACCM fapolicyd[6410]: fapolicyd integrity is 0
+Dec 10 15:19:31 t2-ACCM fapolicyd[6410]: Loading debdb backend
+Dec 10 15:19:31 t2-ACCM systemd[1]: Started fapolicyd.service - File Access Policy Daemon.
+Dec 10 15:19:31 t2-ACCM fapolicyd[6410]: Computing hashes for 1092 packages.
+Dec 10 15:19:32 t2-ACCM fapolicyd[6410]: Skipping /usr/lib/systemd/system/container-getty@.service: hash mismatch. Got 964da0624b67cefdab10833495274142, expected 85924c755a87d2dcdcad745ed85d6222
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Checking if the trust database up to date
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Importing trust data from debdb backend
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Entries in trust DB: 21094
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Loaded trust info from all backends(without duplicates): 45491
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: New trust database entries: 24397
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Found 24397 problematic trust database entries
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Updating trust database
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Creating trust database
+Dec 10 15:19:35 t2-ACCM fapolicyd[6410]: Loading trust data from debdb backend
+Dec 10 15:19:36 t2-ACCM fapolicyd[6410]: Starting to listen for events
+Dec 10 15:19:43 t2-ACCM fapolicyd[6410]: It looks like there was an update of the system... Syncing DB.
+Dec 10 15:19:43 t2-ACCM fapolicyd[6410]: Loading debdb backend
+Dec 10 15:19:43 t2-ACCM fapolicyd[6410]: Computing hashes for 1092 packages.
+Dec 10 15:19:44 t2-ACCM fapolicyd[6410]: Skipping /usr/lib/systemd/system/container-getty@.service: hash mismatch. Got 964da0624b67cefdab10833495274142, expected 85924c755a87d2dcdcad745ed85d6222
+Dec 10 15:19:49 t2-ACCM fapolicyd[6410]: Updating trust database
+Dec 10 15:19:49 t2-ACCM fapolicyd[6410]: Creating trust database
+Dec 10 15:19:49 t2-ACCM fapolicyd[6410]: Loading trust data from debdb backend
+Dec 10 15:19:49 t2-ACCM fapolicyd[6410]: Updated
+
+# ---- 4. manual re-run of the same payload while the daemon was enforcing ----
+$ /tmp/t2-payload.sh
+bash: /tmp/t2-payload.sh: /bin/sh: bad interpreter: Operation not permitted
+exit=126
+
+# No USER_AVC/audit record exists for these denials: deny_audit hands the event to
+# the kernel audit subsystem, which is host-global in this LXC and collected
+# nowhere (/var/log/audit does not exist, auditd is not installed). That is the
+# same reason hardening/audit/cis_audit.py reports the auditd check as
+# "exception". Enforcement itself is proven by exit 126 / EPERM above and by
+# the Denied accesses counter.

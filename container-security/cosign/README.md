@@ -9,6 +9,13 @@ not from someone who can write to the registry or the release share.
 key pair held locally, and the same script runs in CI with a key from the CI
 secret store.
 
+> **cosign is pinned to v2.6.6.** Upstream v3.x removed `sign-blob
+> --output-signature` in favour of `--bundle` (which v3 requires together with
+> `--new-bundle-format`), so `sign` fails outright on a v3 binary. The box runs
+> v2.6.6; before moving to v3, replace `--output-signature <target>.sig` with
+> `--bundle <target>.bundle` and switch `verify-blob` from `--signature` to
+> `--bundle`.
+
 ## 1. Key pair storage
 
 * Keys live in `KEY_DIR`, default `/root/.cosign`.

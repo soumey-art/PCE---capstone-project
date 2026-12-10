@@ -1,0 +1,98 @@
+{
+  "hostname": "t2-ACCM",
+  "generated_at": "2026-12-10T15:11:18Z",
+  "benchmark": "CIS Debian Linux 13 Benchmark (subset)",
+  "summary": {
+    "total": 12,
+    "pass": 5,
+    "fail": 4,
+    "exception": 3,
+    "compliance_pct": 55.6
+  },
+  "checks": [
+    {
+      "id": "ssh-password-authentication",
+      "title": "sshd PasswordAuthentication is disabled",
+      "control": "5.1.4 / AC-17",
+      "status": "fail",
+      "evidence": "PasswordAuthentication yes (sshd built-in default); expected no"
+    },
+    {
+      "id": "ssh-permit-root-login",
+      "title": "sshd PermitRootLogin is no or prohibit-password",
+      "control": "5.1.6 / AC-6",
+      "status": "pass",
+      "evidence": "PermitRootLogin prohibit-password (sshd built-in default)"
+    },
+    {
+      "id": "ssh-x11-and-maxauthtries",
+      "title": "sshd X11Forwarding is no and MaxAuthTries <= 4",
+      "control": "5.1.3 + 5.1.7 / CM-6",
+      "status": "fail",
+      "evidence": "X11Forwarding yes (/etc/ssh/sshd_config); MaxAuthTries 6 (sshd built-in default); X11Forwarding is not no; MaxAuthTries 6 > 4"
+    },
+    {
+      "id": "ssh-permit-empty-passwords",
+      "title": "sshd PermitEmptyPasswords is no and Protocol is 2",
+      "control": "5.1.5 / IA-5",
+      "status": "pass",
+      "evidence": "PermitEmptyPasswords no (sshd built-in default); Protocol 2 (sshd built-in default)"
+    },
+    {
+      "id": "core-dumps",
+      "title": "core dumps are disabled",
+      "control": "1.5.1 / CM-6",
+      "status": "fail",
+      "evidence": "core dumps are kept: no '* hard core 0' in limits.conf or limits.d; systemd-coredump is not configured to drop cores; kernel.core_pattern=core"
+    },
+    {
+      "id": "password-quality",
+      "title": "password quality requires minlen >= 12",
+      "control": "5.3.1 / IA-5(1)",
+      "status": "exception",
+      "evidence": "FileNotFoundError: no pwquality.conf; libpam-pwquality is not installed on this host"
+    },
+    {
+      "id": "credential-file-permissions",
+      "title": "/etc/passwd is 0644 and /etc/shadow is 0640 or stricter",
+      "control": "6.1.2 + 6.1.3 / AC-6",
+      "status": "pass",
+      "evidence": "/etc/passwd 0644; /etc/shadow 0640"
+    },
+    {
+      "id": "etc-world-writable",
+      "title": "no world-writable files in /etc",
+      "control": "6.1.4 / CM-6",
+      "status": "pass",
+      "evidence": "no world-writable regular files under /etc"
+    },
+    {
+      "id": "legacy-services",
+      "title": "legacy and risky services are not enabled",
+      "control": "2.1.1 / CM-7",
+      "status": "pass",
+      "evidence": "none of rpcbind.service, rpcbind.socket, nis.service, telnet.socket, avahi-daemon.service, avahi-daemon.socket, cups.service, cups.socket is enabled or active"
+    },
+    {
+      "id": "auditd",
+      "title": "auditd is installed and enabled",
+      "control": "4.1.1 / AU-2",
+      "status": "exception",
+      "evidence": "audit subsystem is host-global in LXC (systemd-detect-virt --container: lxc)"
+    },
+    {
+      "id": "kernel-sysctls",
+      "title": "kernel.* hardening sysctls are set",
+      "control": "1.6.1 / CM-6",
+      "status": "exception",
+      "evidence": "kernel.* sysctls are not namespaced (systemd-detect-virt --container: lxc)"
+    },
+    {
+      "id": "ipv6-policy",
+      "title": "IPv6 is disabled by policy",
+      "control": "3.1.1 / CM-7",
+      "status": "fail",
+      "evidence": "net.ipv6.conf.all.disable_ipv6 = 0; expected 1"
+    }
+  ]
+}

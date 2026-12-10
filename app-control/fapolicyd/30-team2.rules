@@ -1,11 +1,13 @@
-# 30-team2.rule - application allowlisting for t2-ACCM (Debian 13, CM-7(5))
+# 30-team2.rules - application allowlisting for t2-ACCM (Debian 13, CM-7(5))
 #
-# Installed to /etc/fapolicyd/rules.d/30-team2.rule by setup.sh.  fapolicyd
-# evaluates rules top to bottom and the first match wins, so the deny_audit
-# block MUST stay above the final allow: every binary executed from a
-# world-writable or user-writable directory is refused and logged, every other
-# execution falls through to the allow and is then checked against the trust
-# database by fapolicyd itself.
+# Installed to /etc/fapolicyd/rules.d/30-team2.rules by setup.sh.  The plural
+# ".rules" suffix is what fagenrules globs for: a file called "30-team2.rule"
+# is silently skipped, the compiled ruleset ends up empty and the daemon exits
+# with "No rules in file".  fapolicyd evaluates rules top to bottom and the
+# first match wins, so the deny_audit block MUST stay above the final allow:
+# every binary executed from a world-writable or user-writable directory is
+# refused and logged, every other execution falls through to the allow and is
+# then checked against the trust database by fapolicyd itself.
 #
 # The Debian sample rules that ship in rules.d reference a demo user called
 # "mock" and abort policy compilation when that user does not exist; setup.sh
