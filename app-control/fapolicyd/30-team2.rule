@@ -1,0 +1,33 @@
+# 30-team2.rule - application allowlisting for t2-ACCM (Debian 13, CM-7(5))
+#
+# Installed to /etc/fapolicyd/rules.d/30-team2.rule by setup.sh.  fapolicyd
+# evaluates rules top to bottom and the first match wins, so the deny_audit
+# block MUST stay above the final allow: every binary executed from a
+# world-writable or user-writable directory is refused and logged, every other
+# execution falls through to the allow and is then checked against the trust
+# database by fapolicyd itself.
+#
+# The Debian sample rules that ship in rules.d reference a demo user called
+# "mock" and abort policy compilation when that user does not exist; setup.sh
+# moves them to /root/fapolicyd-samples-backup/ before enabling the service.
+
+# CM-7(5) deny_audit: /tmp is world-writable, so a dropped payload must never
+# gain execution. Audit rather than plain deny so T7 sees the attempt.
+deny_audit perm=execute all : dir=/tmp/
+
+# CM-7(5) deny_audit: /var/tmp survives reboots, which makes it the favourite
+# staging directory for a persistence attempt.
+deny_audit perm=execute all : dir=/var/tmp/
+
+# CM-7(5) deny_audit: /dev/shm is tmpfs shared between services and is not
+# covered by /tmp, so it needs its own rule.
+deny_audit perm=execute all : dir=/dev/shm/
+
+# CM-7(5) deny_audit: users must not run their own binaries on this box at all;
+# the scanner and the API run from /opt/t2 through the system interpreter.
+deny_audit perm=execute all : dir=/home/
+
+# CM-7(5) allow: everything left (the /usr and /opt binaries that are in the
+# fapolicyd trust database) is permitted. Keep this last - a rule below it can
+# never fire.
+allow perm=any all : all

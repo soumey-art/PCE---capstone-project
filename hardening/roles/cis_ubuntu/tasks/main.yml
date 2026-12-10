@@ -1,0 +1,163 @@
+---
+# cis_ubuntu - CIS Debian 13 (trixie) Level 2-lite baseline.
+#
+# The directory is still named cis_ubuntu so the documented - and CI-linted -
+# role path stays stable, but every task below targets Debian 13 on the
+# privileged t2-ACCM LXC.  Each task is guarded by a stat/package fact so the
+# role is safe to run against a container that does not ship sshd, pwquality or
+# the legacy services, and safe to re-run.
+
+- name: Record the units and packages this role retires
+  ansible.builtin.set_fact:
+    cis_legacy_units:
+      - rpcbind.service
+      - rpcbind.socket
+      - nis.service
+      - telnet.socket
+      - avahi-daemon.service
+      - avahi-daemon.socket
+      - cups.service
+      - cups.socket
+    cis_legacy_packages:
+      - telnet
+      - telnetd
+      - nis
+      - yp-tools
+
+- name: Read the installed package list
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Read the systemd unit states
+  ansible.builtin.service_facts:
+  when: ansible_service_mgr | default('') == 'systemd'
+
+- name: Stat the files this role edits
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/ssh/sshd_config
+    - /etc/security/pwquality.conf
+    - /etc/security/limits.conf
+    - /etc/passwd
+  register: cis_stat
+
+- name: Index the stat results by path
+  ansible.builtin.set_fact:
+    cis_files: "{{ cis_stat.results | items2dict(key_name='item', value_name='stat') }}"
+
+# --- sshd (CIS 5.1.x, CM-6) -------------------------------------------------
+
+- name: Ensure the sshd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: cis_files['/etc/ssh/sshd_config'].exists
+
+- name: Write the CADT sshd hardening drop-in
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-cadt.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by hardening/playbooks/cis_levels.yml (CIS Debian 13 5.1.x, CM-6).
+      # t2-ACCM: key-only logins, no root password, no X11, short auth window.
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+      PermitEmptyPasswords no
+      X11Forwarding no
+      MaxAuthTries 4
+      ClientAliveInterval 300
+      LoginGraceTime 60
+  when: cis_files['/etc/ssh/sshd_config'].exists
+  notify: restart sshd
+
+# --- authentication and session limits (CIS 5.3.1, CIS 1.5.1) ---------------
+
+- name: Require a 14 character minimum password length
+  ansible.builtin.lineinfile:
+    path: /etc/security/pwquality.conf
+    regexp: '^\s*#?\s*minlen\s*='
+    line: "minlen = 14"
+    state: present
+  when: cis_files['/etc/security/pwquality.conf'].exists
+
+- name: Disable core dumps in limits.conf
+  ansible.builtin.lineinfile:
+    path: /etc/security/limits.conf
+    regexp: '^\*\s+hard\s+core\s+'
+    line: "*               hard    core            0"
+    state: present
+  when: cis_files['/etc/security/limits.conf'].exists
+
+# --- services and packages (CIS 2.1.x, CM-7) --------------------------------
+
+- name: Stop legacy or unused services that are running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop: "{{ cis_legacy_units }}"
+  when:
+    - ansible_facts.services is defined
+    - item in ansible_facts.services
+    - ansible_facts.services[item].state == 'running'
+
+- name: Disable legacy or unused services at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+  loop: "{{ cis_legacy_units }}"
+  when:
+    - ansible_facts.services is defined
+    - item in ansible_facts.services
+    - ansible_facts.services[item].status | default('') in ['enabled', 'enabled-runtime']
+
+- name: Remove legacy telnet and NIS packages
+  ansible.builtin.apt:
+    name: "{{ cis_legacy_packages }}"
+    state: absent
+    purge: false
+  when:
+    - ansible_os_family == 'Debian'
+    - ansible_facts.packages is defined
+    - cis_legacy_packages | intersect(ansible_facts.packages.keys() | list) | length > 0
+
+# --- file ownership (CIS 6.1.2) --------------------------------------------
+
+- name: Enforce root:root 0644 on /etc/passwd
+  ansible.builtin.file:
+    path: /etc/passwd
+    owner: root
+    group: root
+    mode: "0644"
+  when: cis_files['/etc/passwd'].exists
+
+# --- network policy (CIS 3.1.1, CM-7) --------------------------------------
+
+- name: Write the IPv6 disable sysctl drop-in
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-cadt-ipv6.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by hardening/playbooks/cis_levels.yml (CIS Debian 13 3.1.1, CM-7).
+      # The lab is IPv4-only; IPv6 is disabled until the addressing plan needs it.
+      net.ipv6.conf.all.disable_ipv6 = 1
+      net.ipv6.conf.default.disable_ipv6 = 1
+  notify: reload sysctl
+
+# --- patch automation (CIS 1.1 / 1.2) --------------------------------------
+
+- name: Ensure unattended-upgrades is installed
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  when:
+    - ansible_os_family == 'Debian'
+    - ansible_facts.packages is defined
+    - "'unattended-upgrades' not in ansible_facts.packages"

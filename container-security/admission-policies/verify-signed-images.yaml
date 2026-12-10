@@ -1,0 +1,80 @@
+---
+# Kyverno ClusterPolicy: refuse any Pod whose image is not signed by the Team 2
+# cosign key (CM-14, SI-7).
+#
+# The policy is committed with the placeholder {{COSIGN_PUBLIC_KEY}} so the
+# private half never comes near the repository.  Substitute the real public key
+# before applying:
+#
+#   python3 - <<'PY'
+#   import pathlib
+#   key = pathlib.Path("/root/.cosign/cosign.pub").read_text().strip()
+#   src = pathlib.Path(
+#       "container-security/admission-policies/verify-signed-images.yaml"
+#   ).read_text()
+#   pathlib.Path("/tmp/verify-signed-images.yaml").write_text(
+#       src.replace("{{COSIGN_PUBLIC_KEY}}", key)
+#   )
+#   PY
+#   kubectl apply -f /tmp/verify-signed-images.yaml
+#
+# or, if the key is a single line in your shell:
+#
+#   sed "s|{{COSIGN_PUBLIC_KEY}}|$(cat /root/.cosign/cosign.pub)|" \
+#       container-security/admission-policies/verify-signed-images.yaml \
+#       > /tmp/verify-signed-images.yaml
+#
+# There is no Kubernetes cluster in this lab.  The enforced control is the CI
+# gate in container-security/cosign/sign_and_verify.sh (same key, same check);
+# this policy is the admission-time form of it and is syntax-checked in CI.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-cosign-key-signature
+  annotations:
+    policies.kyverno.io/title: Require a cosign signature from the Team 2 key
+    policies.kyverno.io/category: Supply Chain Security (CM-14)
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Every Pod image must carry a cosign signature made with the Team 2 key
+      pair. Unsigned or tampered images are rejected at admission time.
+spec:
+  # Enforce, never Audit: an unsigned image must not start.
+  validationFailureAction: Enforce
+  # No registry access at admission for the offline lab, and image verification
+  # is a request-time check. ignoreBackground therefore skips the background
+  # scan and only evaluates the Pod that is being created.
+  background: false
+  rules:
+    - name: verify-cosign-key-signature
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      # Belt and braces with spec.background: background requests are skipped
+      # so a registry outage cannot make an admitted Pod look non-compliant.
+      skipBackgroundRequests: true
+      # Enforce (Kyverno >= 1.11 per-rule form of validationFailureAction).
+      failureAction: Enforce
+      verifyImages:
+        - imageReferences:
+            - "*"
+          # A missing signature is a failure, not a skip.
+          required: true
+          # Verify by digest and rewrite the tag to the verified digest, so the
+          # image that was checked is the image that runs.
+          verifyDigest: true
+          mutateDigest: true
+          attestors:
+            - count: 1
+              entries:
+                - keys:
+                    # Substituted with the contents of /root/.cosign/cosign.pub.
+                    publicKeys: |-
+                      {{COSIGN_PUBLIC_KEY}}
+                    # Key-based signing in the lab: no Fulcio, no Rekor entry,
+                    # so transparency-log lookups must not be attempted.
+                    rekor:
+                      ignoreTlog: true

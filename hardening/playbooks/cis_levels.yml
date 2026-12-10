@@ -1,0 +1,48 @@
+---
+# cis_levels.yml - CIS Debian 13 (trixie) Level 2-lite baseline for t2-ACCM.
+#
+# The box is a privileged LXC and is hardened in place, so the play runs over
+# the local connection:
+#
+#   ansible-playbook -c local -i 'localhost,' hardening/playbooks/cis_levels.yml
+#   ansible-playbook -c local -i 'localhost,' --check hardening/playbooks/cis_levels.yml
+#
+# The role directory is still called cis_ubuntu to keep this path stable; every
+# task inside it targets Debian 13.  Level 2-lite means: the sshd, password,
+# core-dump, service, permission, IPv6 and patch-automation items only.  The
+# items this box cannot own - auditd, kernel.* sysctls, GRUB - are deliberate
+# exceptions documented in docs/control-mapping.md.
+
+- name: CIS Level 2-lite baseline (Debian 13, t2-ACCM privileged LXC)
+  hosts: all
+  become: true
+  gather_facts: true
+
+  # ../roles resolves against this playbook's directory, so the role is found
+  # no matter which directory the operator runs ansible-playbook from.
+  roles:
+    - role: ../roles/cis_ubuntu
+
+  pre_tasks:
+    - name: Confirm the target is a supported Debian host
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.os_family == 'Debian'
+        fail_msg: >-
+          cis_levels.yml targets Debian 13 (trixie); this host reports
+          {{ ansible_facts.distribution | default('unknown') }}
+          {{ ansible_facts.distribution_version | default('') }}.
+        quiet: true
+
+  post_tasks:
+    - name: Show what the baseline controls
+      ansible.builtin.debug:
+        msg:
+          - "sshd: /etc/ssh/sshd_config.d/10-cadt.conf (key-only, no root password, MaxAuthTries 4)"
+          - "passwords: /etc/security/pwquality.conf minlen = 14"
+          - "core dumps: /etc/security/limits.conf '* hard core 0'"
+          - "services: rpcbind, nis, telnet, avahi-daemon, cups stopped and disabled"
+          - "files: /etc/passwd root:root 0644"
+          - "network: /etc/sysctl.d/99-cadt-ipv6.conf disables IPv6"
+          - "patching: unattended-upgrades installed"
+          - "verify: python3 hardening/audit/cis_audit.py --print"

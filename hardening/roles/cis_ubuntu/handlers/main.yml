@@ -1,0 +1,17 @@
+---
+# Handlers for the Debian 13 CIS baseline (role directory kept as cis_ubuntu).
+# They are notified by tasks/main.yml and run once at the end of the play.
+
+- name: restart sshd
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+
+- name: reload sysctl
+  # Inside the privileged LXC some /proc/sys keys are host-owned, so a refused
+  # write must not fail the play; cis_audit.py reports the same keys as a
+  # container exception instead.
+  ansible.builtin.command:
+    cmd: /sbin/sysctl --system
+  changed_when: true
+  failed_when: false
