@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install yamllint
+        run: pip install yamllint
+
+      - name: yamllint
+        run: yamllint -d relaxed config/t6_inputs.yaml .github/workflows/ci.yml
+
+      - name: Byte-compile the asset service
+        run: python -m compileall -q asset-discovery
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r asset-discovery/requirements.txt
+
+      - name: Validate inventory and a sample payload against the contract
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import pathlib
+
+          import jsonschema
+
+          contract = pathlib.Path("contracts/assets.schema.json")
+          schema = json.loads(contract.read_text())
+          inventory = json.loads(pathlib.Path("inventory.json").read_text())
+          assert inventory["hosts"], "inventory.json has no hosts"
+
+          stamp = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+          stamp = stamp.isoformat()
+          sample = {
+              "version": "v1",
+              "generated_at": stamp,
+              "feed_age_seconds": 12,
+              "source": "mock",
+              "assets": [
+                  {
+                      "hostname": host["hostname"],
+                      "ip": host["ip"],
+                      "owner": host["owner"],
+                      "zone": host["zone"],
+                      "status": "approved",
+                      "last_seen": stamp,
+                      "mac": None,
+                      "os": None,
+                      "cis_compliance": None,
+                      "unexpected_ports": [],
+                  }
+                  for host in inventory["hosts"]
+              ],
+          }
+          jsonschema.validate(sample, schema)
+          print(len(inventory["hosts"]), "hosts; payload valid")
+          PY
+
+      - name: pytest
+        run: python -m pytest asset-discovery -q

@@ -1,0 +1,83 @@
+{
+  "version": "2026-w1",
+  "source": "t6-intended-ports-draft",
+  "hosts": [
+    {
+      "hostname": "portal",
+      "ip": "10.10.10.10",
+      "zone": "dmz",
+      "owner": "T4",
+      "allowed_ports": [443]
+    },
+    {
+      "hostname": "idp",
+      "ip": "10.10.10.11",
+      "zone": "dmz",
+      "owner": "T1",
+      "allowed_ports": [443]
+    },
+    {
+      "hostname": "ai-proxy",
+      "ip": "10.10.10.12",
+      "zone": "dmz",
+      "owner": "T10",
+      "allowed_ports": [443]
+    },
+    {
+      "hostname": "api",
+      "ip": "10.10.20.10",
+      "zone": "core",
+      "owner": "T4",
+      "allowed_ports": [8443]
+    },
+    {
+      "hostname": "llm-backend",
+      "ip": "10.10.20.11",
+      "zone": "core",
+      "owner": "T10",
+      "allowed_ports": [8000]
+    },
+    {
+      "hostname": "idp-db",
+      "ip": "10.10.20.12",
+      "zone": "core",
+      "owner": "T1",
+      "allowed_ports": [5432]
+    },
+    {
+      "hostname": "banking-db",
+      "ip": "10.10.30.10",
+      "zone": "enclave",
+      "owner": "T4",
+      "allowed_ports": [5432]
+    },
+    {
+      "hostname": "ledger",
+      "ip": "10.10.30.11",
+      "zone": "enclave",
+      "owner": "T5",
+      "allowed_ports": [8443]
+    },
+    {
+      "hostname": "log-collector",
+      "ip": "10.10.40.10",
+      "zone": "mgmt",
+      "owner": "T7",
+      "allowed_ports": [6514, 123]
+    },
+    {
+      "hostname": "t2-assets",
+      "ip": "10.10.40.11",
+      "zone": "mgmt",
+      "owner": "T2",
+      "allowed_ports": [8002, 22]
+    },
+    {
+      "hostname": "jump-host",
+      "ip": "10.10.40.15",
+      "zone": "mgmt",
+      "owner": "T6",
+      "allowed_ports": [22]
+    }
+  ]
+}

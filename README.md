@@ -14,12 +14,26 @@ CADT-DigitalGov & Pay capstone. See `docs/` for threat model, control mapping, a
 ```
 cd asset-discovery && pip install -r requirements.txt && pytest
 sudo python scanner.py --subnet <T6-approved-CIDR>
-ASSET_API_KEY=change-me uvicorn api.app:app --port 8000
-ansible-playbook -i inventory.ini hardening/playbooks/cis_level2.yml
-sudo python hardening/audit/cis_audit.py --hostname <host> --post http://localhost:8000 --api-key change-me
+uvicorn api:app --port 8002
+ansible-playbook -i inventory.ini hardening/playbooks/cis_levels.yml
+sudo python hardening/audit/cis_audit.py --hostname <host> --post http://localhost:8002 --api-key change-me
 sudo app-control/fapolicyd/setup.sh
 container-security/cosign/sign_and_verify.sh <image>
 ```
+
+## Interface contract (v1)
+The asset feed is served on port **8002** and the payload is frozen in
+`contracts/assets.schema.json` (additive changes only, recorded in `CHANGELOG.md`).
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/health` | GET | liveness, `source`, `feed_age_seconds`, asset count |
+| `/api/v1/assets` | GET | contract v1 asset feed |
+| `/ingest/t6-neighbours` | POST | T6 neighbour push, HMAC-SHA256 signed |
+
+Read endpoints take `Authorization: Bearer <token>` using `T3_TOKEN`, `T9_TOKEN`
+or `T6_TOKEN`; the ingest endpoint is restricted to the configured
+`allowed_ingest_sources` and a 60-second timestamp window.
 
 ## Rules
 No direct pushes to `main`. Pull requests need 2 approvals and passing CI. Never commit private keys.

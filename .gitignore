@@ -1,0 +1,18 @@
+# Never commit secrets, keys or personal state.
+.env
+*.key
+cosign.key
+id_*
+team_share
+
+# Local virtualenv and Python bytecode.
+.venv/
+__pycache__/
+*.pyc
+
+# Runtime artefacts; the folders stay in Git, their contents do not.
+evidence/*.log
+reports/*.json
+
+# contracts/ and inventory.json are the published contract and the declared
+# CMDB: they are always committed.
