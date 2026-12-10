@@ -1,49 +1,49 @@
 {
   "hostname": "t2-ACCM",
-  "generated_at": "2026-12-10T15:11:18Z",
+  "generated_at": "2026-12-10T15:30:56Z",
   "benchmark": "CIS Debian Linux 13 Benchmark (subset)",
   "summary": {
     "total": 12,
-    "pass": 5,
-    "fail": 4,
+    "pass": 9,
+    "fail": 0,
     "exception": 3,
-    "compliance_pct": 55.6
+    "compliance_pct": 100.0
   },
   "checks": [
     {
       "id": "ssh-password-authentication",
       "title": "sshd PasswordAuthentication is disabled",
       "control": "5.1.4 / AC-17",
-      "status": "fail",
-      "evidence": "PasswordAuthentication yes (sshd built-in default); expected no"
+      "status": "pass",
+      "evidence": "PasswordAuthentication no (/etc/ssh/sshd_config.d/10-cadt.conf)"
     },
     {
       "id": "ssh-permit-root-login",
       "title": "sshd PermitRootLogin is no or prohibit-password",
       "control": "5.1.6 / AC-6",
       "status": "pass",
-      "evidence": "PermitRootLogin prohibit-password (sshd built-in default)"
+      "evidence": "PermitRootLogin prohibit-password (/etc/ssh/sshd_config.d/10-cadt.conf)"
     },
     {
       "id": "ssh-x11-and-maxauthtries",
       "title": "sshd X11Forwarding is no and MaxAuthTries <= 4",
       "control": "5.1.3 + 5.1.7 / CM-6",
-      "status": "fail",
-      "evidence": "X11Forwarding yes (/etc/ssh/sshd_config); MaxAuthTries 6 (sshd built-in default); X11Forwarding is not no; MaxAuthTries 6 > 4"
+      "status": "pass",
+      "evidence": "X11Forwarding no (/etc/ssh/sshd_config.d/10-cadt.conf); MaxAuthTries 4 (/etc/ssh/sshd_config.d/10-cadt.conf)"
     },
     {
       "id": "ssh-permit-empty-passwords",
       "title": "sshd PermitEmptyPasswords is no and Protocol is 2",
       "control": "5.1.5 / IA-5",
       "status": "pass",
-      "evidence": "PermitEmptyPasswords no (sshd built-in default); Protocol 2 (sshd built-in default)"
+      "evidence": "PermitEmptyPasswords no (/etc/ssh/sshd_config.d/10-cadt.conf); Protocol 2 (sshd built-in default)"
     },
     {
       "id": "core-dumps",
       "title": "core dumps are disabled",
       "control": "1.5.1 / CM-6",
-      "status": "fail",
-      "evidence": "core dumps are kept: no '* hard core 0' in limits.conf or limits.d; systemd-coredump is not configured to drop cores; kernel.core_pattern=core"
+      "status": "pass",
+      "evidence": "'* hard core 0' in /etc/security/limits.conf; kernel.core_pattern=core"
     },
     {
       "id": "password-quality",
@@ -91,8 +91,8 @@
       "id": "ipv6-policy",
       "title": "IPv6 is disabled by policy",
       "control": "3.1.1 / CM-7",
-      "status": "fail",
-      "evidence": "net.ipv6.conf.all.disable_ipv6 = 0; expected 1"
+      "status": "pass",
+      "evidence": "net.ipv6.conf.all.disable_ipv6 = 1"
     }
   ]
 }
