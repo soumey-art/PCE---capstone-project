@@ -8,8 +8,10 @@ Three routes:
 
 The observed state is held in memory only: it is rebuilt by one scanner pass or
 by one T6 push, while the declared state lives in Git (``inventory.json``).
-Read endpoints require a bearer token from ``T3_TOKEN``/``T9_TOKEN``/``T6_TOKEN``;
-with none of those set the API runs unauthenticated and logs a warning.
+``GET /health`` is open so uptime checks and container probes need no secret.
+``GET /api/v1/assets`` requires a bearer token from
+``T3_TOKEN``/``T9_TOKEN``/``T6_TOKEN``; with none of those set the API runs
+unauthenticated and logs a warning.
 """
 
 from __future__ import annotations
@@ -164,7 +166,7 @@ def configured_tokens() -> list[str]:
 
 
 async def require_token(authorization: str | None = Header(default=None)) -> None:
-    """Bearer-token gate for the read endpoints.
+    """Bearer-token gate for ``GET /api/v1/assets``.
 
     Without consumer tokens in the environment the API stays open for the lab
     and the mock server; that dev mode is logged as a warning.
@@ -279,7 +281,7 @@ def create_app(
     app.state.schema = schema
 
     @app.get("/health")
-    async def health(request: Request, _: None = Depends(require_token)) -> dict[str, Any]:
+    async def health(request: Request) -> dict[str, Any]:
         """Liveness plus feed freshness; ``source`` is the MOCK|LIVE switch."""
         current = request.app.state.store
         return {

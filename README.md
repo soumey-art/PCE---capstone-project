@@ -27,13 +27,14 @@ The asset feed is served on port **8002** and the payload is frozen in
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/health` | GET | liveness, `source`, `feed_age_seconds`, asset count |
+| `/health` | GET | liveness, `source`, `feed_age_seconds`, asset count; unauthenticated |
 | `/api/v1/assets` | GET | contract v1 asset feed |
 | `/ingest/t6-neighbours` | POST | T6 neighbour push, HMAC-SHA256 signed |
 
-Read endpoints take `Authorization: Bearer <token>` using `T3_TOKEN`, `T9_TOKEN`
-or `T6_TOKEN`; the ingest endpoint is restricted to the configured
-`allowed_ingest_sources` and a 60-second timestamp window.
+`/health` is deliberately open so uptime checks need no secret. `/api/v1/assets`
+takes `Authorization: Bearer <token>` using `T3_TOKEN`, `T9_TOKEN` or `T6_TOKEN`;
+the ingest endpoint is restricted to the configured `allowed_ingest_sources` and a
+60-second timestamp window.
 
 ## Rules
 No direct pushes to `main`. Pull requests need 2 approvals and passing CI. Never commit private keys.
