@@ -36,5 +36,16 @@ takes `Authorization: Bearer <token>` using `T3_TOKEN`, `T9_TOKEN` or `T6_TOKEN`
 the ingest endpoint is restricted to the configured `allowed_ingest_sources` and a
 60-second timestamp window.
 
+## Recovery package
+`distribution/t2-recovery-package.tar.gz` is the restore bundle for Team 9: a
+`git archive` of a tracked commit, so every file in it is source from this repo.
+It restores the asset feed on a clean Debian/Ubuntu ARM64 VM — venv, pip install
+from `deploy/requirements-arm64.txt`, `inventory.json` as the declared CMDB, no
+database and no container image. Checksum: `distribution/SHA256SUMS`. Test it
+with `deploy/verify.sh`; the full runbook is `docs/restore.md`. Rebuild it by
+re-running `git archive` against the commit that introduced these files, *before*
+`distribution/` is committed — archiving a later commit nests the old tarball
+inside the new one.
+
 ## Rules
 No direct pushes to `main`. Pull requests need 2 approvals and passing CI. Never commit private keys.

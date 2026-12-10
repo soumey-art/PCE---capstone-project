@@ -1,0 +1,18 @@
+# Restore dependencies for an ARM64 (aarch64) VM.
+#
+# uvicorn[standard] is deliberately NOT used. The extra adds uvloop, httptools,
+# watchfiles and websockets, all of which are compiled extensions; dropping it
+# removes them, so pip needs no C toolchain, no Rust toolchain and no
+# architecture-specific build of uvicorn itself on any architecture. Plain
+# uvicorn serves the exact same ASGI app on the asyncio loop and the pure-Python
+# h11 parser.
+#
+# fastapi -> pydantic -> pydantic-core is the one compiled dependency left. It
+# publishes manylinux aarch64 wheels for Python 3.11-3.13, so pip still installs
+# without invoking a compiler on the target VM.
+fastapi
+uvicorn
+pyyaml
+jsonschema
+httpx
+pytest
