@@ -14,12 +14,15 @@ together with the contract file; the consumers sign it before integrating.
 | Host name | `t2-accm` (`hostname` on the box: `t2-ACCM`) |
 | Tailnet address (preferred) | `100.112.45.85` |
 | LAN address (lab only) | `192.168.100.175` |
-| Service | `t2-assets.service`, port `8002` |
+| Service | `t2-assets.service`, port `8002` (HTTP), port `8444` (HTTPS, `t2-assets-tls.service`) |
+| Ingest | `POST /ingest/t6-neighbours`, HMAC-SHA256 over `timestamp + "." + body` |
+| Spec | [`docs/ingest-spec.md`](ingest-spec.md) — v1.1 |
 | Code location | `/opt/t2` |
 | Secrets file | `/etc/t2/t2.env` (mode 600, root:root) |
 | Platform | Debian 13 (trixie), privileged LXC |
 
-Consumers address the service on port `8002`. The tailnet address is the
+Consumers address the service on port `8002` (HTTP) or `8444` (HTTPS with the
+certificate in `deploy/tls/t2-accm.crt`). The tailnet address is the
 supported one: the LAN address exists only for the lab network and is not
 routed from T6's zones.
 
