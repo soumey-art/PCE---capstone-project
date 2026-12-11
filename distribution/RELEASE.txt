@@ -1,22 +1,26 @@
-T2 asset-feed recovery package — release hand-off for Team 9
+T2 asset-feed recovery package - release hand-off for Team 9
 ============================================================
 
 Package      : t2-recovery-package.tar.gz  (prefix t2-recovery/)
-SHA256       : bd89a3bd8c87e1955e5912d45a2015a5d596f1b7c46eee0cfb4cf369e1577c11
-Size         : 20799 bytes (24 KiB), 21 files
-Contents     : asset-discovery/, config/, contracts/, deploy/, reports/, docs/restore.md,
-               inventory.json, README.md, CHANGELOG.md, .env.example
-Asset count  : 11 declared hosts (inventory.json, version 2026-w1)
-Port         : 8002 (T2 asset feed, as in the interface contract); the restore test below
-               used 18003 to avoid colliding with a local instance
-Tested with  : Python 3.14.10 in a fresh venv, deploy/requirements-arm64.txt
-Test host    : CachyOS (Arch-based Linux), kernel 7.3.8-1-cachyos, x86_64 / amd64
+SHA256       : a06f676ace9c81cab488f6ee781d39bdf32b68e388fa00a945c81c6927eda0ce
+Size         : 25689 bytes
+Files        : 27
+Contents     : asset-discovery/, config/, contracts/, deploy/, reports/,
+               docs/restore.md, inventory.json, README.md, CHANGELOG.md
+Asset count  : 11 declared hosts (inventory.json)
+Port         : 8002 (plain HTTP) or 8444 (HTTPS, see deploy/tls/)
+App version  : ingest v1.1 - snapshot mode, observation expiry,
+               timestamp-bound HMAC, TLS listener
 Checksum file: SHA256SUMS sits next to this file.
 
 Quick start
 -----------
-1. sha256sum -c SHA256SUMS && mkdir -p /opt/t2 && tar -xzf t2-recovery-package.tar.gz -C /opt/t2 --strip-components=1
-2. cd /opt/t2 && python3 -m venv .venv && .venv/bin/pip install -r deploy/requirements-arm64.txt
-3. cp deploy/env/t2.env.example /etc/t2/t2.env (mode 600, fill in the tokens), then run ../.venv/bin/uvicorn api:app --host 0.0.0.0 --port 8002 from /opt/t2/asset-discovery and check `bash deploy/verify.sh http://127.0.0.1:8002` with T2_TOKEN set.
+1. sha256sum -c SHA256SUMS
+2. mkdir -p /opt/t2 && tar -xzf t2-recovery-package.tar.gz -C /opt/t2 --strip-components=1
+3. cd /opt/t2 && python3 -m venv .venv && .venv/bin/pip install -r deploy/requirements-arm64.txt
+4. install -d -m 700 /etc/t2 && cp deploy/env/t2.env.example /etc/t2/t2.env
+   chmod 600 /etc/t2/t2.env        # replace every REPLACE_ME
+5. cd asset-discovery && .venv/bin/uvicorn api:app --host 0.0.0.0 --port 8002
+6. T2_TOKEN=<token> bash deploy/verify.sh http://127.0.0.1:8002
 
 Full runbook: docs/restore.md inside the package.
