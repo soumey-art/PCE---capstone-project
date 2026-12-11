@@ -1,63 +1,90 @@
-# T6 → T2 neighbour push — interface specification v1
+# T6 → T2 neighbour push — interface specification **v1.1**
 
-Everything below was verified against the running code on `t2-accm` on
-2026-12-11; the response codes in §5 are copied from actual responses, not
-from intent.
+Every status code and payload below was captured from the running service on
+2026-12-11. Nothing here is aspirational.
 
-- Endpoint: `POST http://t2-accm:8002/ingest/t6-neighbours`
-  (also `http://100.112.45.85:8002`, logically `10.10.40.11`)
-- Body schema: [`contracts/t6-ingest.schema.json`](../contracts/t6-ingest.schema.json)
-- Example payload: [`config/examples/t6-neighbours.example.json`](../config/examples/t6-neighbours.example.json)
-- Helper: [`deploy/t6-push.sh`](../deploy/t6-push.sh) (signs and sends from t6-firewall)
+**Changes from v1.0** (both requested by T6, both implemented and tested):
 
-## 1. Transport and encryption
+1. `mode: "snapshot"` — the push is the complete observed set, so a host that
+   vanishes stops being reported as observed. Plus observation expiry.
+2. The HMAC now covers `timestamp + "." + body`, so a captured body cannot be
+   replayed with a refreshed timestamp.
 
-The listener is **plain HTTP on port 8002** — no TLS termination. This is
-deliberate: every packet between `t6-firewall` and `t2-accm` travels inside the
-Tailscale mesh, which is WireGuard, so the transport is already encrypted and
-peer-authenticated. Adding a second TLS layer would protect the payload from
-nobody, because both endpoints are the same two hosts the tunnel already binds.
+- Endpoint: `POST http://t2-accm:8002/ingest/t6-neighbours` (HTTPS: §1)
+- Schema: [`contracts/t6-ingest.schema.json`](../contracts/t6-ingest.schema.json)
+- Example: [`config/examples/t6-neighbours.example.json`](../config/examples/t6-neighbours.example.json)
+- Helper: [`deploy/t6-push.sh`](../deploy/t6-push.sh)
 
-What TLS would still give you is application-level authenticity against a
-compromised tunnel peer. That is what the HMAC in §3 does, and it does it
-without a certificate authority or a shared trust store.
+## 1. Transport: HTTP today, HTTPS available now
 
-If your policy requires TLS anyway, say so: `uvicorn` supports
-`--ssl-keyfile/--ssl-certfile`, and enabling it costs us one service restart.
+| Port | Scheme | Status | Use |
+|---|---|---|---|
+| 8002 | HTTP | live | controlled integration test (T6's stated preference) |
+| 8444 | **HTTPS** | live, tested | final deployment, when T6 authorises the port |
+
+The TLS listener runs alongside the plain one, so enabling HTTPS does not
+interrupt the integration or require a coordinated restart.
+
+Certificate: `deploy/tls/t2-accm.crt`, self-signed, RSA-3072, SHA-256,
+valid to 2029-03-15, SANs `t2-accm`, `t2-accm.tail838181.ts.net`,
+`100.112.45.85`, `10.10.40.11`, `127.0.0.1`.
+
+```
+SHA-256 fingerprint:
+46:B0:04:5A:C0:3D:CA:D2:B2:51:0A:BD:85:62:1B:FD:50:E3:D7:E5:57:EB:4E:21:C9:65:09:55:03:33:11:15
+```
+
+T6 should pin that fingerprint (`--pinnedpubkey`/`--cacert`) rather than
+disabling verification. We hold the private key; only the public certificate is
+published. Regeneration: `deploy/tls/gen-cert.sh` on `t2-accm`.
+
+Do **not** trust the certificate because it exists — verify the fingerprint out
+of band before pinning it.
 
 ## 2. Request
 
 | Header | Required | Value |
 |---|---|---|
 | `Content-Type` | yes | `application/json` |
-| `X-T6-Timestamp` | yes | Unix epoch **seconds**, integer. Rejected if more than **60 s** from T2's clock. |
-| `X-T6-Signature` | yes | `HMAC-SHA256(key = T6_HMAC_KEY, msg = raw request body)`, lowercase hex |
+| `X-T6-Timestamp` | yes | Unix epoch **seconds**. Rejected if more than **60 s** from T2's clock. |
+| `X-T6-Signature` | yes | `HMAC-SHA256(key = T6_HMAC_KEY, msg = <timestamp> + "." + raw_body)`, lowercase hex |
 
-The signature covers the **exact bytes on the wire**. Do not re-serialise the
-JSON between signing and sending, or the digest will not match.
+The timestamp is **inside** the digest. Refreshing `X-T6-Timestamp` on a
+captured body therefore invalidates the signature — that is the replay defence.
+
+The signature covers the exact bytes on the wire. Do not re-serialise the JSON
+between signing and sending.
 
 Body:
 
 ```json
-{ "neighbours": [ { "ip": "10.10.20.10", "mac": "02:00:00:00:20:10",
-                    "interface": "br-core", "last_seen": "2026-12-11T07:40:00Z" } ] }
+{
+  "mode": "snapshot",
+  "ttl_seconds": 600,
+  "neighbours": [
+    { "ip": "10.10.20.10", "mac": "02:00:00:00:20:10",
+      "interface": "br-core", "last_seen": "2026-12-11T07:40:00Z" }
+  ]
+}
 ```
 
 | Field | Required | Notes |
 |---|---|---|
-| `ip` | **yes** | IPv4. This is the primary key. |
-| `mac` | no | omit or `null` when the neighbour is reached through a router |
-| `interface` | no | your observing interface, e.g. `br-core` |
-| `last_seen` | no | ISO-8601 UTC; omit and T2 stamps receipt time |
+| `neighbours[].ip` | **yes** | IPv4, primary key |
+| `neighbours[].mac` | no | omit or `null` when routed |
+| `neighbours[].interface` | no | your observing interface |
+| `neighbours[].last_seen` | no | ISO-8601 UTC; omit and T2 stamps receipt |
+| `mode` | no | `snapshot` (recommended) or `upsert` (default) |
+| `ttl_seconds` | no | per-push expiry override; `0` disables expiry for this push |
 
-Unknown fields are rejected (`additionalProperties: false`), so a typo in a
-field name fails loudly instead of being silently ignored.
+Unknown fields are rejected, so a typo fails loudly.
 
 ## 3. Signing, from the shell
 
 ```bash
 TS=$(date +%s)
-SIG=$(openssl dgst -sha256 -hmac "$T6_HMAC_KEY" -hex < payload.json | sed 's/.*= //')
+SIG=$( { printf '%s.' "$TS"; cat payload.json; } \
+       | openssl dgst -sha256 -hmac "$T6_HMAC_KEY" -hex | sed 's/.*= //')
 
 curl -sS -X POST http://t2-accm:8002/ingest/t6-neighbours \
   -H 'Content-Type: application/json' \
@@ -66,83 +93,83 @@ curl -sS -X POST http://t2-accm:8002/ingest/t6-neighbours \
   --data-binary @payload.json
 ```
 
-`deploy/t6-push.sh` does exactly this. `--data-binary` matters: `-d` strips
-newlines and breaks the digest.
+`printf '%s.' "$TS"` emits the timestamp and the dot with **no trailing
+newline**, which is exactly what the server hashes. `--data-binary` keeps the
+body bytes intact; `-d` would strip newlines and break the digest.
+`deploy/t6-push.sh` does all of this.
 
 ## 4. Source authorisation
 
-Independently of the signature, the caller's IP must be on
-`allowed_ingest_sources` in `config/t6_inputs.yaml`:
+Independent of the signature, the caller IP must be in
+`allowed_ingest_sources` (`config/t6_inputs.yaml`):
 
 ```yaml
 allowed_ingest_sources: [100.80.119.74, 10.10.40.1]
 ```
 
-`100.80.119.74` is `t6-firewall`'s tailnet address; `10.10.40.1` is its logical
-gateway address. A push from any other source is refused before the body is
-read, so a leaked key alone is not enough to inject data.
+A leaked key is therefore not sufficient to inject data. Ask us to add an
+address before you change egress.
 
-## 5. Responses — verified, in this order
-
-Checks run in this order, so a caller never learns which check failed beyond
-the first one that fails.
+## 5. Responses — verified, in check order
 
 | # | Situation | Status | Body |
 |---|---|---|---|
-| 0 | source not on the allowlist | `403` | `{"detail":"source 100.x.y.z is not on the ingest allowlist"}` |
-| 5 | timestamp missing or unparsable | `409` | `{"detail":"missing or unparsable X-T6-Timestamp"}` |
+| 0 | source not allowlisted | `403` | `{"detail":"source <ip> is not on the ingest allowlist"}` |
+| 5 | timestamp missing/unparsable | `409` | `{"detail":"missing or unparsable X-T6-Timestamp"}` |
 | 5 | timestamp outside ±60 s | `409` | `{"detail":"X-T6-Timestamp outside the 60s window"}` |
 | 4 | HMAC mismatch | `401` | `{"detail":"bad X-T6-Signature"}` |
-| 7 | body fails schema (`ip` missing) | `422` | `{"detail":[{"type":"missing","loc":["body","neighbours",0,"ip"],...}]}` |
-| 1 | valid push | `200` | `{"accepted":2}` |
-| 2 | identical push resent | `200` | `{"accepted":2}` |
-| 3 | one existing ip updated | `200` | `{"accepted":1}` |
-| 8 | `{"neighbours":[]}` | `200` | `{"accepted":0}` |
+| 4 | replayed body, refreshed timestamp | `401` | `{"detail":"bad X-T6-Signature"}` |
+| 7 | body fails schema | `422` | `{"detail":[{"type":"missing","loc":["body","neighbours",0,"ip"],…}]}` |
+| 1 | snapshot, 2 hosts | `200` | `{"accepted":2,"mode":"snapshot"}` |
+| 2 | snapshot again, 1 host | `200` | `{"accepted":1,"mode":"snapshot"}` |
+| 3 | upsert adds a host | `200` | `{"accepted":1,"mode":"upsert"}` |
+| 8 | `ttl_seconds: 0` | `200` | `{"accepted":1,"mode":"upsert"}` |
 
-`accepted` counts entries **in the request**, not rows changed.
+`accepted` counts entries in the request, not rows changed.
 
-## 6. Duplicates and updates
+## 6. Snapshot, upsert and expiry
 
-The observation store is a map keyed on `ip`.
+| `mode` | Effect |
+|---|---|
+| `upsert` (default) | only the `ip` keys in this push are replaced; anything else is untouched |
+| **`snapshot`** | every previously **pushed** T6 observation is discarded first, then the push is applied |
 
-- **Re-sending the same entry is idempotent.** Same `accepted` count, no
-  duplication, `last_seen` takes the value you send (or receipt time).
-- **Sending an `ip` again replaces its record.** New `mac`, `interface` or
-  `last_seen` overwrite the old values for that key.
-- **Only what you send changes.** Addresses absent from a push are *not*
-  removed and are *not* marked stale.
+With `snapshot`, absence becomes meaningful: a host that is no longer in your
+neighbour table reverts to `status: missing`, `observed: false` on our next read.
+This is the mode to use with your 5-minute heartbeat.
 
-### Two limitations you should design around
+Observations also expire. Each pushed entry carries `received_at` and
+`expires_at = received_at + ttl`. Past `expires_at` the entry stops counting
+even if no newer push arrives, so a dead T6 cannot leave our CMDB asserting
+live hosts forever.
 
-1. **No expiry.** An observed host that disappears stays `observed: true`
-   indefinitely, because nothing ages it out. Mitigation on your side: send
-   the full current neighbour table each push, which is what we are asking for
-   — a full table makes absence meaningful. Per-entry delta pushes will drift.
-2. **The observation store is in memory.** A restart of `t2-assets` clears it
-   and every host reverts to `observed: false` until your next push. Declared
-   state is safe (it lives in Git); only observations are volatile. Our
-   recovery runbook covers this: push once after any restore.
+- Default TTL: `observation_ttl_s: 600` in `config/t6_inputs.yaml`
+- 600 s tolerates two missed 5-minute heartbeats before hosts revert to `missing`
+- Override per push with `ttl_seconds`; `0` means "never expires" (discouraged)
+
+Unexpired observations are counted in `GET /health` as `observations_active`.
 
 ## 7. What a push does to our feed
 
 - `GET /api/v1/assets` → `source` becomes `t6_push`
-- each pushed `ip` that matches a declared asset flips to `status: approved`,
-  `observed: true`
-- an `ip` we have never declared appears as `status: rogue`
-- a declared `ip` you never push stays `status: missing`, `observed: false`
-- `GET /health` → `feed_age_seconds` resets to 0
+- pushed `ip` matching a declared asset → `approved`, `observed: true`
+- pushed `ip` we never declared → `rogue`
+- declared `ip` absent from a snapshot → `missing`, `observed: false`
+- `GET /health` → `feed_age_seconds` resets, `observations_active` reflects live entries
 
-Note the deliberate split: `/health.source` reports the **configured** feed
-mode (`MOCK`/`LIVE`), while `/api/v1/assets.source` reports where the **last
-observation** actually came from. Do not read `/health.source` as liveness of
-the feed — use `feed_age_seconds`.
+`/health.source` reports the **configured** mode (`MOCK`/`LIVE`);
+`/api/v1/assets.source` reports where the **last observation** came from. Use
+`feed_age_seconds` for liveness, not `source`.
 
-## 8. Smoke test, in order
+Observations are held in memory. A restart clears them and every host reverts to
+`observed: false` until your next heartbeat — 5 minutes, given your interval.
+Declared state lives in Git and is unaffected.
 
-1. `curl -s http://t2-accm:8002/health` → expect `200`
-2. Send `config/examples/t6-neighbours.example.json` → expect
-   `{"accepted":8}`
-3. `curl -s -H "Authorization: Bearer $TOKEN" http://t2-accm:8002/api/v1/assets`
-   → `source: t6_push`, and each of the eight IPs `observed: true`
-4. Re-send the same file → still `{"accepted":8}`, no duplicates
-5. Change one MAC and re-send → `accepted` unchanged, that record updated
+## 8. Smoke test
+
+1. `curl -s http://t2-accm:8002/health` → `200`
+2. Send your own snapshot (not our example file) → `{"accepted":N,"mode":"snapshot"}`
+3. `GET /api/v1/assets` → `source: t6_push`, your hosts `observed: true`
+4. Add one entry, re-send the snapshot → `accepted` grows by one, nothing duplicates
+5. Remove that entry, re-send → it returns to `missing` and stays gone
+6. HTTPS: `curl --cacert deploy/tls/t2-accm.crt https://t2-accm:8444/health`

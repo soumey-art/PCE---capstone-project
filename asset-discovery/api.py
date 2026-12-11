@@ -23,7 +23,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import jsonschema
 import yaml
@@ -39,6 +39,9 @@ INVENTORY_PATH = ROOT / "inventory.json"
 
 FEED_SOURCES = ("t6_push", "snmp_fallback", "own_scan", "mock")
 TIMESTAMP_WINDOW_S = 60
+# An observation older than this stops counting. T6 pushes every 5 minutes, so
+# 600 s tolerates two missed heartbeats before host state reverts to "missing".
+DEFAULT_OBSERVATION_TTL_S = 600
 TOKEN_ENV_NAMES = ("T3_TOKEN", "T9_TOKEN", "T6_TOKEN")
 
 log = logging.getLogger("t2.assets")
@@ -56,20 +59,55 @@ def warn_once(topic: str, message: str) -> None:
 class AssetStore:
     """In-memory observation buffer shared by the ingest route and scanner passes."""
 
-    def __init__(self, declared: cmdb.Declared, *, source: str = "mock") -> None:
+    def __init__(
+        self,
+        declared: cmdb.Declared,
+        *,
+        source: str = "mock",
+        observation_ttl_s: int = DEFAULT_OBSERVATION_TTL_S,
+    ) -> None:
         self.declared = declared
         self.source = source if source in FEED_SOURCES else "mock"
         self.observed: cmdb.Observed = {}
         self.generated_at = cmdb.now_iso()
+        self.observation_ttl_s = int(observation_ttl_s)
         self._feed_ts: float | None = None
+
+    def active_observed(self) -> cmdb.Observed:
+        """Observations that have not expired; expired entries are ignored, not deleted."""
+        now = time.time()
+        return {
+            ip: entry
+            for ip, entry in self.observed.items()
+            if not entry.get("expires_at") or entry["expires_at"] > now
+        }
 
     def record_pass(self, observed: cmdb.Observed, *, source: str | None = None) -> None:
         """Apply the observations of one scanner pass."""
         self.observed.update(observed)
         self._touch(source)
 
-    def record_ingest(self, neighbours: list[dict[str, Any]]) -> int:
-        """Apply one T6 neighbour push and return how many entries were stored."""
+    def record_ingest(
+        self,
+        neighbours: list[dict[str, Any]],
+        *,
+        mode: str = "upsert",
+        ttl_seconds: int | None = None,
+    ) -> int:
+        """Apply one T6 neighbour push and return how many entries were stored.
+
+        ``mode="snapshot"`` drops every previously pushed T6 observation first, so
+        a host that is absent from the push stops being reported as observed.
+        ``mode="upsert"`` (the default) only replaces the keys in the push.
+        """
+        if mode == "snapshot":
+            self.observed = {
+                ip: entry
+                for ip, entry in self.observed.items()
+                if entry.get("source") != "t6_push"
+            }
+        now = time.time()
+        ttl = int(ttl_seconds) if ttl_seconds else self.observation_ttl_s
         accepted = 0
         for neighbour in neighbours:
             ip = str(neighbour["ip"])
@@ -78,6 +116,9 @@ class AssetStore:
                 "mac": neighbour.get("mac") or None,
                 "interface": neighbour.get("interface"),
                 "last_seen": neighbour.get("last_seen") or cmdb.now_iso(),
+                "source": "t6_push",
+                "received_at": now,
+                "expires_at": now + ttl if ttl > 0 else None,
             }
             accepted += 1
         self._touch("t6_push")
@@ -92,8 +133,9 @@ class AssetStore:
     def assets(self) -> list[dict[str, Any]]:
         """Current asset view: one contract entry per declared or observed host."""
         assets: list[dict[str, Any]] = []
-        for event in cmdb.reconcile(self.declared, self.observed):
-            observation = self.observed.get(event["ip"]) or {}
+        observed = self.active_observed()
+        for event in cmdb.reconcile(self.declared, observed):
+            observation = observed.get(event["ip"]) or {}
             asset: dict[str, Any] = {
                 "hostname": event["hostname"],
                 "ip": event["ip"],
@@ -143,6 +185,11 @@ class NeighbourFeed(BaseModel):
     """Body of ``POST /ingest/t6-neighbours``."""
 
     neighbours: list[Neighbour] = Field(default_factory=list)
+    # snapshot: this push is the complete observed set, so anything absent from it
+    #           stops being reported as observed. upsert: only the keys sent change.
+    mode: Literal["upsert", "snapshot"] = "upsert"
+    # Optional per-push override of how long these observations stay valid.
+    ttl_seconds: int | None = Field(default=None, ge=0)
 
 
 def load_config(path: str | Path = CONFIG_PATH) -> dict[str, Any]:
@@ -226,13 +273,21 @@ def require_fresh_timestamp(stamp: str | None) -> None:
         )
 
 
-def require_signature(body: bytes, signature: str | None, key_env: str) -> None:
-    """Verify the HMAC-SHA256 hex digest of the raw body, unless no key is configured."""
+def require_signature(
+    body: bytes, signature: str | None, key_env: str, timestamp: str | None = None
+) -> None:
+    """Verify HMAC-SHA256(key, timestamp + "." + raw body), unless no key is configured.
+
+    Binding the timestamp into the digest is what makes replay pointless: an
+    attacker who captured a signed body cannot refresh ``X-T6-Timestamp`` to slip
+    back inside the 60 s window, because doing so invalidates the signature.
+    """
     key = os.environ.get(key_env, "")
     if not key:
         warn_once("hmac", f"{key_env} is unset; accepting unsigned T6 ingest")
         return
-    expected = hmac.new(key.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    message = f"{timestamp}.".encode("utf-8") + body
+    expected = hmac.new(key.encode("utf-8"), message, hashlib.sha256).hexdigest()
     if not signature or not hmac.compare_digest(expected, signature.strip().lower()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -258,6 +313,7 @@ async def require_signed_t6_push(
         await request.body(),
         x_t6_signature,
         settings.get("hmac_key_env", "T6_HMAC_KEY"),
+        x_t6_timestamp,
     )
 
 
@@ -273,7 +329,11 @@ def create_app(
     """
     settings = config if config is not None else load_config()
     asset_store = store or AssetStore(
-        cmdb.load(INVENTORY_PATH), source=feed_source(settings)
+        cmdb.load(INVENTORY_PATH),
+        source=feed_source(settings),
+        observation_ttl_s=int(
+            settings.get("observation_ttl_s", DEFAULT_OBSERVATION_TTL_S)
+        ),
     )
     schema = load_schema()
 
@@ -291,6 +351,7 @@ def create_app(
             "source": request.app.state.config.get("source", "MOCK"),
             "feed_age_seconds": current.feed_age_seconds(),
             "assets": len(current.assets()),
+            "observations_active": len(current.active_observed()),
         }
 
     @app.get("/api/v1/assets")
@@ -308,12 +369,17 @@ def create_app(
         return payload
 
     @app.post("/ingest/t6-neighbours", dependencies=[Depends(require_signed_t6_push)])
-    async def ingest_t6_neighbours(request: Request, feed: NeighbourFeed) -> dict[str, int]:
+    async def ingest_t6_neighbours(
+        request: Request, feed: NeighbourFeed
+    ) -> dict[str, Any]:
         """Accept a signed T6 neighbour push and return how many entries were stored."""
-        accepted = request.app.state.store.record_ingest(
-            [neighbour.model_dump() for neighbour in feed.neighbours]
+        store = request.app.state.store
+        accepted = store.record_ingest(
+            [neighbour.model_dump() for neighbour in feed.neighbours],
+            mode=feed.mode,
+            ttl_seconds=feed.ttl_seconds,
         )
-        return {"accepted": accepted}
+        return {"accepted": accepted, "mode": feed.mode}
 
     return app
 

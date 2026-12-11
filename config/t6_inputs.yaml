@@ -7,6 +7,9 @@ allowed_ingest_sources: [100.80.119.74, 10.10.40.1]
 hmac_key_env: T6_HMAC_KEY
 snmp_fallback: {enabled: false, host: 100.80.119.74, version: 3}
 feed_stale_after_s: 90
+# An observation older than this stops counting as observed.
+# T6 pushes every 5 min, so 600 s tolerates two missed heartbeats.
+observation_ttl_s: 600
 dns: 10.10.40.1
 ntp: 10.10.40.10
 api: {port: 8002, tokens_env: [T3_TOKEN, T9_TOKEN, T6_TOKEN]}

@@ -1,0 +1,12 @@
+[Unit]
+Description=T2 asset API (HTTPS on 8444)
+After=network-online.target
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/t2/asset-discovery
+EnvironmentFile=/etc/t2/t2.env
+ExecStart=/opt/t2/.venv/bin/uvicorn api:app --host 0.0.0.0 --port 8444 --ssl-keyfile /etc/t2/tls/t2-accm.key --ssl-certfile /etc/t2/tls/t2-accm.crt
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

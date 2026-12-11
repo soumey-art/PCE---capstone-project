@@ -2,9 +2,11 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/soumey-art/PCE---capstone-project/contracts/t6-ingest.schema.json",
   "title": "T6 neighbour push (T2 ingest v1)",
-  "description": "Body of POST /ingest/t6-neighbours. Delivered by t6-firewall over Tailscale, HMAC-SHA256 signed over the exact raw bytes sent.",
+  "description": "Body of POST /ingest/t6-neighbours. HMAC-SHA256(key, timestamp + '.' + raw body). v1.1 adds snapshot mode and observation expiry.",
   "type": "object",
-  "required": ["neighbours"],
+  "required": [
+    "neighbours"
+  ],
   "additionalProperties": false,
   "properties": {
     "neighbours": {
@@ -13,15 +15,57 @@
       "maxItems": 4096,
       "items": {
         "type": "object",
-        "required": ["ip"],
+        "required": [
+          "ip"
+        ],
         "additionalProperties": false,
         "properties": {
-          "ip":         { "type": "string", "format": "ipv4", "description": "Observed IPv4 address. Primary key." },
-          "mac":        { "type": ["string", "null"], "description": "L2 address if the neighbour is on a directly attached segment; null when routed." },
-          "interface":  { "type": ["string", "null"], "description": "Observing interface on t6-firewall, e.g. br-core." },
-          "last_seen":  { "type": ["string", "null"], "format": "date-time", "description": "ISO-8601 UTC. Omit and T2 stamps receipt time." }
+          "ip": {
+            "type": "string",
+            "format": "ipv4",
+            "description": "Observed IPv4 address. Primary key."
+          },
+          "mac": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "L2 address if the neighbour is on a directly attached segment; null when routed."
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Observing interface on t6-firewall, e.g. br-core."
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO-8601 UTC. Omit and T2 stamps receipt time."
+          }
         }
       }
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "upsert",
+        "snapshot"
+      ],
+      "default": "upsert",
+      "description": "snapshot: this push is the complete observed set; previously pushed T6 observations absent from it are discarded, so vanished hosts stop reporting observed:true. upsert: only the ip keys present in this push are replaced."
+    },
+    "ttl_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "How long these observations stay valid. Omitted: server default (config observation_ttl_s, 600 s). 0 disables expiry for this push."
     }
   }
 }

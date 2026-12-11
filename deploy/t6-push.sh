@@ -8,7 +8,10 @@ BASE="${2:-http://t2-accm:8002}"
 : "${T6_HMAC_KEY:?T6_HMAC_KEY is not set}"
 
 TS="$(date +%s)"
-SIG="$(openssl dgst -sha256 -hmac "$T6_HMAC_KEY" -hex < "$BODY_FILE" | sed 's/.*= //')"
+# digest covers "timestamp.raw_body" so a captured body cannot be replayed
+# with a refreshed timestamp.
+SIG="$( { printf '%s.' "$TS"; cat "$BODY_FILE"; } \
+        | openssl dgst -sha256 -hmac "$T6_HMAC_KEY" -hex | sed 's/.*= //')"
 
 curl -sS -X POST "$BASE/ingest/t6-neighbours" \
   -H 'Content-Type: application/json' \

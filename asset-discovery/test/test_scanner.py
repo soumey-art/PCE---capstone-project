@@ -152,19 +152,82 @@ def test_ingest_rejects_bad_signature(store: api.AssetStore, monkeypatch: pytest
     assert store.feed()["source"] == "mock"
 
 
+def _sign(timestamp: str, body: bytes, key: bytes = b"unit-test-key") -> str:
+    """HMAC over ``timestamp + "." + body`` - the v1.1 scheme."""
+    return hmac.new(key, f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+
+
 def test_ingest_accepts_good_signature(store: api.AssetStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """A correctly signed push is accepted and lands in the store."""
     monkeypatch.setenv("T6_HMAC_KEY", "unit-test-key")
     client = TestClient(api.create_app(store=store), client=T6_SOURCE)
     body = _ingest_body()
+    stamp = str(int(time.time()))
     headers = {
         "Content-Type": "application/json",
-        "X-T6-Timestamp": str(int(time.time())),
-        "X-T6-Signature": hmac.new(b"unit-test-key", body, hashlib.sha256).hexdigest(),
+        "X-T6-Timestamp": stamp,
+        "X-T6-Signature": _sign(stamp, body),
     }
 
     response = client.post("/ingest/t6-neighbours", content=body, headers=headers)
 
     assert response.status_code == 200
-    assert response.json() == {"accepted": 1}
+    assert response.json() == {"accepted": 1, "mode": "upsert"}
     assert store.feed()["source"] == "t6_push"
+
+
+def test_ingest_rejects_replayed_timestamp(store: api.AssetStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refreshing X-T6-Timestamp on a captured body must fail: the digest binds it."""
+    monkeypatch.setenv("T6_HMAC_KEY", "unit-test-key")
+    client = TestClient(api.create_app(store=store), client=T6_SOURCE)
+    body = _ingest_body()
+    captured = str(int(time.time()) - 300)
+    signature = _sign(captured, body)
+
+    response = client.post(
+        "/ingest/t6-neighbours",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-T6-Timestamp": str(int(time.time())),
+            "X-T6-Signature": signature,
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_snapshot_drops_absent_observations(store: api.AssetStore) -> None:
+    """mode=snapshot makes absence meaningful: a host missing from the push stops being observed."""
+    first = json.dumps({"neighbours": [{"ip": ROGUE_IP}, {"ip": DECLARED_IP}]}).encode()
+    assert store.record_ingest(json.loads(first)["neighbours"], mode="snapshot") == 2
+    assert store.active_observed().keys() == {ROGUE_IP, DECLARED_IP}
+
+    # second push omits DECLARED_IP entirely
+    store.record_ingest([{"ip": ROGUE_IP}], mode="snapshot")
+
+    assert set(store.active_observed()) == {ROGUE_IP}
+    statuses = {a["ip"]: a["status"] for a in store.assets()}
+    assert statuses[DECLARED_IP] == cmdb.MISSING
+
+
+def test_upsert_keeps_absent_observations(store: api.AssetStore) -> None:
+    """mode=upsert only replaces the keys it is given - the documented old behaviour."""
+    store.record_ingest([{"ip": ROGUE_IP}, {"ip": DECLARED_IP}], mode="upsert")
+    store.record_ingest([{"ip": ROGUE_IP}], mode="upsert")
+    assert set(store.active_observed()) == {ROGUE_IP, DECLARED_IP}
+
+
+def test_observation_expires(store: api.AssetStore) -> None:
+    """An observation older than its TTL stops counting and the host reverts to missing."""
+    store.record_ingest([{"ip": ROGUE_IP}], ttl_seconds=1)
+    assert ROGUE_IP in store.active_observed()
+
+    entry = store.observed[ROGUE_IP]
+    entry["expires_at"] = time.time() - 1  # simulate the TTL passing
+
+    # the fixture store may hold unrelated scanner observations, so assert on this key
+    assert ROGUE_IP not in store.active_observed()
+    # an undeclared host that is no longer observed simply stops being reported
+    statuses = {a["ip"]: a["status"] for a in store.assets()}
+    assert ROGUE_IP not in statuses
