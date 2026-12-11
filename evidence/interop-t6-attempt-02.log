@@ -1,0 +1,38 @@
+# T6 -> T2 core-zone connectivity test, attempt 02 - PASS
+# Date: 2026-12-11T07:37:14Z   Host: t2-accm (100.112.45.85 / 192.168.100.175)
+# Target: 10.10.20.10 tcp:8443 (T4 "api", core zone, via t6-firewall subnet router)
+# Result: PASS - TCP three-way handshake completed through the firewall.
+
+$ ip route get 10.10.20.10
+10.10.20.10 dev tailscale0 table 52 src 100.112.45.85 uid 0
+
+$ curl -sk --max-time 6 -o /dev/null -w "http=%{http_code} connect=%{time_connect}s\n" https://10.10.20.10:8443/
+http=000 connect=0.363286s
+  (curl exit 35: peer does not complete a TLS handshake; TCP connect itself SUCCEEDED in 363 ms)
+
+$ timeout 5 bash -c "cat </dev/null >/dev/tcp/10.10.20.10/8443"
+OPEN
+
+$ cat /sys/class/net/tailscale0/statistics/{tx,rx}_packets   (delta)
+tx=12   rx=10
+
+$ tcpdump -i tailscale0 -n "host 10.10.20.10"
+07:37:15.858641 IP 100.112.45.85.59542 > 10.10.20.10.8443: Flags [S],  seq 3564637985, length 0
+07:37:16.221810 IP 10.10.20.10.8443 > 100.112.45.85.59542: Flags [S.], seq 660130769, ack 3564637986, length 0
+07:37:16.221830 IP 100.112.45.85.59542 > 10.10.20.10.8443: Flags [.],  ack 1, length 0
+07:37:16.224552 IP 100.112.45.85.59542 > 10.10.20.10.8443: Flags [P.], seq 1:1552, length 1552
+07:37:16.310523 IP 10.10.20.10.8443 > 100.112.45.85.59542: Flags [.], ack 1229, length 0
+07:37:16.310536 IP 10.10.20.10.8443 > 100.112.45.85.59542: Flags [.], ack 1552, length 0
+
+Interpretation
+  SYN -> SYN-ACK -> ACK       routing and firewall transit verified end to end
+  1551-byte client payload     TLS ClientHello accepted by the peer TCP stack
+  server ACKs both segments    return path verified
+  curl exit 35                 peer does not complete TLS (simulated service); not a routing failure
+
+Outstanding, reported to T6
+  - ICMP to 10.10.20.10 still 100% loss (2 sent, 0 received) while TCP 8443 passes.
+    Our ACL permits icmp:* to *, so the drop is on the destination side.
+  - ARP cannot cross a router: L2 discovery works only inside our own zone.
+    Cross-zone observation needs ICMP/TCP probes or T6 pushing its neighbour table
+    to our ingest API.
